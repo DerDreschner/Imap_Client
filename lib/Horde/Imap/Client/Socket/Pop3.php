@@ -365,7 +365,7 @@ class Horde_Imap_Client_Socket_Pop3 extends Horde_Imap_Client_Base
                 // RFC 5034: CRAM-MD5
                 // CRAM-SHA1 & CRAM-SHA256 supported by Courier SASL library
                 $challenge = $this->_sendLine('AUTH ' . $method);
-                $response = base64_encode($username . ' ' . hash_hmac(Horde_String::lower(substr($method, 5)), base64_decode(substr($challenge['resp'], 2)), $password, true));
+                $response = base64_encode($username . ' ' . hash_hmac(Horde_String::lower(substr($method, 5)), base64_decode($challenge['resp']), $password, false));
                 $this->_sendLine($response, [
                     'debug' => sprintf('[AUTH Response (username: %s)]', $username),
                 ]);
@@ -377,14 +377,14 @@ class Horde_Imap_Client_Socket_Pop3 extends Horde_Imap_Client_Base
                 $digest = new Horde_Imap_Client_Auth_DigestMD5(
                     $username,
                     $password,
-                    base64_decode(substr($challenge['resp'], 2)),
+                    base64_decode($challenge['resp']),
                     $this->getParam('hostspec'),
-                    'pop3'
+                    'pop'
                 );
                 $sresponse = $this->_sendLine(base64_encode($digest), [
                     'debug' => sprintf('[AUTH Response (username: %s)]', $username),
                 ]);
-                if (!$digest->parseServerFinalMessage(base64_decode(substr($sresponse['resp'], 2)))) {
+                if (!$digest->parseServerFinalMessage(base64_decode($sresponse['resp']))) {
                     /* This means authentication passed, according to the
                      * server, but the server signature is incorrect.
                      * This indicates that server verification has failed.
@@ -509,7 +509,7 @@ class Horde_Imap_Client_Socket_Pop3 extends Horde_Imap_Client_Base
                     'AUTH ' . $method . ' ' . base64_encode($scram->getClientFirstMessage())
                 );
 
-                $sr1 = base64_decode(substr($c1['resp'], 2));
+                $sr1 = base64_decode($c1['resp']);
                 if (!$scram->parseServerFirstMessage($sr1)) {
                     throw new Horde_Imap_Client_Exception(
                         Horde_Imap_Client_Translation::r("Authentication failed."),
@@ -517,17 +517,12 @@ class Horde_Imap_Client_Socket_Pop3 extends Horde_Imap_Client_Base
                     );
                 }
 
-                $c2 = $this->_sendLine(
-                    base64_encode($scram->getClientFinalMessage())
-                );
+                $c2 = $this->_sendLine(base64_encode($scram->getClientFinalMessage()), [
+                    'debug' => sprintf('[AUTH Response (username: %s)]', $username),
+                ]);
 
-                $sr2 = base64_decode(substr($c2['resp'], 2));
-                if (!$scram->parseServerFirstMessage($sr)) {
-                    throw new Horde_Imap_Client_Exception(
-                        Horde_Imap_Client_Translation::r("Authentication failed."),
-                        Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED
-                    );
-
+                $sr2 = base64_decode($c2['resp']);
+                if (!$scram->parseServerFinalMessage($sr2)) {
                     /* This means authentication passed, according to the server,
                      * but the server signature is incorrect. This indicates that
                      * server verification has failed. Immediately disconnect from
