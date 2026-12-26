@@ -34,6 +34,9 @@ class Socket extends Horde_Imap_Client_Socket
 {
     public $fetch_results;
 
+    /** Used instead of connecting to a server. */
+    public ?Horde_Imap_Client_Socket_Connection_Socket $nextConnection = null;
+
     private bool $captureSendCmd = false;
 
     public ?Horde_Imap_Client_Interaction_Pipeline $capturedPipeline = null;
@@ -136,5 +139,11 @@ class Socket extends Horde_Imap_Client_Socket
         $this->_init['capability'] = new Horde_Imap_Client_Data_Capability_Imap();
         $this->_vanished($modseq, $ids);
         return $this->capturedPipeline;
+    }
+
+    protected function _connect()
+    {
+        $this->_connection ??= $this->nextConnection;
+        parent::_connect();
     }
 }
