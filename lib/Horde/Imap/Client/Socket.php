@@ -785,8 +785,10 @@ class Horde_Imap_Client_Socket extends Horde_Imap_Client_Base
 
                 $cmd = $this->_authInitialResponse(
                     $method,
-                    base64_encode($scram->getClientFirstMessage())
+                    base64_encode($scram->getClientFirstMessage()),
+                    $username
                 );
+                $cmd->debug[] = sprintf('[AUTHENTICATE Response (username: %s)]', $username);
 
                 $cmd->add(
                     new Horde_Imap_Client_Interaction_Command_Continuation(function ($ob) use ($scram) {
@@ -825,7 +827,8 @@ class Horde_Imap_Client_Socket extends Horde_Imap_Client_Base
                 // Google XOAUTH2
                 $cmd = $this->_authInitialResponse(
                     $method,
-                    $this->getParam('xoauth2_token')
+                    $this->getParam('xoauth2_token'),
+                    $username
                 );
 
                 /* This is an optional command continuation. XOAUTH2 will return
@@ -856,35 +859,31 @@ class Horde_Imap_Client_Socket extends Horde_Imap_Client_Base
      *
      * @param string $method    AUTHENTICATE SASL method.
      * @param string $ir        Initial client response.
-     * @param string $username  If set, log a username message in debug log
-     *                          instead of raw data.
+     * @param string $username  Username to show in the debug log instead of
+     *                          the raw data.
      *
      * @return Horde_Imap_Client_Interaction_Command  A command object.
      */
-    protected function _authInitialResponse($method, $ir, $username = null)
+    protected function _authInitialResponse($method, $ir, $username)
     {
         $cmd = $this->_command('AUTHENTICATE')->add($method);
 
         if ($this->_capability('SASL-IR')) {
             // IMAP Extension for SASL Initial Client Response (RFC 4959)
             $cmd->add($ir);
-            if ($username) {
-                $cmd->debug = [
-                    sprintf('AUTHENTICATE %s [INITIAL CLIENT RESPONSE (username: %s)]', $method, $username),
-                ];
-            }
+            $cmd->debug = [
+                sprintf('AUTHENTICATE %s [INITIAL CLIENT RESPONSE (username: %s)]', $method, $username),
+            ];
         } else {
             $cmd->add(
                 new Horde_Imap_Client_Interaction_Command_Continuation(function ($ob) use ($ir) {
                     return new Horde_Imap_Client_Data_Format_List($ir);
                 })
             );
-            if ($username) {
-                $cmd->debug = [
-                    null,
-                    sprintf('[INITIAL CLIENT RESPONSE (username: %s)]', $username),
-                ];
-            }
+            $cmd->debug = [
+                null,
+                sprintf('[INITIAL CLIENT RESPONSE (username: %s)]', $username),
+            ];
         }
 
         return $cmd;
@@ -4454,6 +4453,14 @@ class Horde_Imap_Client_Socket extends Horde_Imap_Client_Base
             $data->startTimer();
         }
 
+        /* Each step of a command uses one debug message. */
+        if (!is_null($debug_msg = array_shift($cmd->debug))) {
+            $this->_debug->client(
+                (($cmd == $data) ? $cmd->tag . ' ' : '') . $debug_msg
+            );
+            $this->_connection->client_debug = false;
+        }
+
         foreach ($data as $key => $val) {
             if ($val instanceof Horde_Imap_Client_Interaction_Command_Continuation) {
                 $this->_connection->write('', true);
@@ -4470,13 +4477,6 @@ class Horde_Imap_Client_Socket extends Horde_Imap_Client_Base
                     $val->getCommands($cmd_continuation)
                 );
                 continue;
-            }
-
-            if (!is_null($debug_msg = array_shift($cmd->debug))) {
-                $this->_debug->client(
-                    (($cmd == $data) ? $cmd->tag . ' ' : '') . $debug_msg
-                );
-                $this->_connection->client_debug = false;
             }
 
             if ($key) {
